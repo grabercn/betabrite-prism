@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prismsign"
+description = "Unofficial control software for BetaBrite Prism LED signs"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = ["pyserial>=3.5"]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+usb = ["pyusb>=1.2", "libusb-package>=1.0.26"]
+
+[project.scripts]
+prismsign = "prismsign.cli:main"
+
+[tool.setuptools]
+packages = ["prismsign"]
+
+[tool.setuptools.package-data]
+prismsign = ["static/*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "prismsign.__version__" }

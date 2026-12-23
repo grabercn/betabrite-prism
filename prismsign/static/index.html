@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prism Sign</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f4f1;--card:#fff;--ink:#1d1d1b;--dim:#62625c;--line:#d5d5ce;--go:#b3261e;--goink:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#161615;--card:#21211f;--ink:#efefe9;--dim:#a5a59c;--line:#3c3c38;--go:#ff6f61;--goink:#1d0503}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:20px 16px 60px}
+h1{font-size:1.4rem;margin:0}h2{font-size:1.05rem;margin:0 0 4px}
+header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;margin-bottom:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:16px}
+p{margin:0 0 12px;color:var(--dim);font-size:.9rem}
+input,select,button,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+button{cursor:pointer;min-height:42px}button.go{background:var(--go);color:var(--goink);border-color:var(--go);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+.row{display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap}.row textarea{flex:1 1 240px;min-width:0;resize:vertical}
+.tags button{min-height:0;padding:4px 8px;font-size:.85rem}
+#grid{width:100%;aspect-ratio:80/7;background:#080808;border-radius:4px;touch-action:none;cursor:crosshair;display:block;margin-bottom:8px}
+.sw{width:38px;padding:0}.sw[aria-pressed=true]{outline:3px solid var(--ink);outline-offset:1px}
+#status{position:sticky;bottom:12px;background:var(--ink);color:var(--bg);border-radius:8px;padding:10px 14px;margin:0}
+#status:empty{display:none}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Prism Sign</h1><label>Connection <select id="conn"></select></label></header>
+
+<section>
+<h2>Messages</h2>
+<p>Runs these in order. Sending replaces everything stored on the sign.</p>
+<div id="list"></div>
+<div class="row tags" id="tags" aria-label="Insert formatting"></div>
+<div class="row"><button id="add">Add message</button><button class="go" id="send">Send to sign</button></div>
+</section>
+
+<section>
+<h2>Alert</h2>
+<p>A temporary message on top. Stored messages come back when you remove it.</p>
+<div class="row"><textarea id="alert" rows="1" aria-label="Alert text"></textarea></div>
+<div class="row"><button class="go" id="alertGo">Show alert</button><button data-do="end-alert">Remove alert</button></div>
+</section>
+
+<section>
+<h2>Picture</h2>
+<p>Draw on the 80 by 7 display. Sending replaces everything stored on the sign.</p>
+<canvas id="grid" width="800" height="70" role="img" aria-label="Pixel drawing area, 80 by 7"></canvas>
+<div class="row" id="swatches"></div>
+<div class="row"><button id="wipe">Blank drawing</button><button class="go" id="picGo">Send picture</button></div>
+</section>
+
+<section>
+<h2>Sign</h2>
+<div class="row"><button data-do="clock">Set clock</button><button data-do="beep">Beep</button>
+<button data-do="query">Test reply</button><button data-do="reset">Restart</button>
+<button data-do="clear" data-ask="Erase all messages stored on the sign?">Erase messages</button></div>
+</section>
+<p id="status" role="status"></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const given = new URLSearchParams(location.hash.slice(1)).get("token");
+if (given) { sessionStorage.setItem("token", given); history.replaceState(null, "", "/"); }
+const say = t => { $("status").textContent = t; };
+let info = {modes: ["auto"], animations: []}, focused = null;
+
+async function api(path, body) {
+  const headers = {"X-Prism-Token": sessionStorage.getItem("token") || ""};
+  if (body) headers["Content-Type"] = "application/json";
+  const r = await fetch("/api/" + path, {method: body ? "POST" : "GET", headers, body: body && JSON.stringify(body)});
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error);
+  return d;
+}
+async function run(path, body = {}) {
+  const buttons = document.querySelectorAll("button");
+  buttons.forEach(b => b.disabled = true);
+  say("Sending…");
+  try {
+    const d = await api(path, body);
+    if ($("conn").value === "dry-run") say("Test mode: nothing was sent.");
+    else if (path === "query") say(d.reply ? "The sign replied: " + d.reply : "No reply from the sign.");
+    else say("Sent. Check the sign, because it doesn't confirm messages.");
+  } catch (e) { say("Not sent: " + e.message); }
+  buttons.forEach(b => b.disabled = false);
+}
+function option(select, value, text) { select.add(new Option(text || value, value)); }
+
+function addMessage(text = "") {
+  const row = document.createElement("div"); row.className = "row";
+  const box = document.createElement("textarea"); box.rows = 1; box.value = text; box.setAttribute("aria-label", "Message text");
+  box.onfocus = () => focused = box;
+  const mode = document.createElement("select"); mode.setAttribute("aria-label", "Effect");
+  [...info.modes, ...info.animations].forEach(m => option(mode, m)); mode.value = "auto";
+  const del = document.createElement("button"); del.textContent = "Remove";
+  del.onclick = () => { if ($("list").children.length > 1) row.remove(); else box.value = ""; };
+  row.append(box, mode, del); $("list").append(row); focused = box;
+}
+$("add").onclick = () => { addMessage(); focused.focus(); };
+$("send").onclick = () => run("show", {messages: [...$("list").children].map(r => ({
+  text: r.querySelector("textarea").value, mode: r.querySelector("select").value}))});
+$("alert").onfocus = () => focused = $("alert");
+$("alertGo").onclick = () => run("alert", {text: $("alert").value});
+document.querySelectorAll("[data-do]").forEach(b => b.onclick = () => {
+  if (!b.dataset.ask || confirm(b.dataset.ask)) run(b.dataset.do);
+});
+["red","green","amber","orange","yellow","rainbow","#FF00FF","time","date","flash","/flash","speed:3","font:7bold","nl"].forEach(t => {
+  const b = document.createElement("button"); b.textContent = "{" + t + "}";
+  b.onclick = () => { focused.setRangeText("{" + t + "}", focused.selectionStart, focused.selectionEnd, "end"); focused.focus(); };
+  $("tags").append(b);
+});
+
+const W = 80, H = 7, shades = ["#1c1c1c","#ff2a1f","#2bdc3a","#ffb01f","#8a1610","#17701e","#9a5a20","#ff7a1a","#ffee33"];
+const names = ["Off","Red","Green","Amber","Dim red","Dim green","Brown","Orange","Yellow"];
+let pixels = Array.from({length: H}, () => Array(W).fill(0)), color = 1, last = null;
+const ctx = $("grid").getContext("2d");
+function draw() {
+  ctx.clearRect(0, 0, 800, 70);
+  pixels.forEach((r, y) => r.forEach((c, x) => { ctx.fillStyle = shades[c]; ctx.beginPath(); ctx.arc(x*10+5, y*10+5, 4, 0, 7); ctx.fill(); }));
+}
+function paint(e) {
+  const b = $("grid").getBoundingClientRect();
+  const x = Math.floor((e.clientX - b.left) / b.width * W), y = Math.floor((e.clientY - b.top) / b.height * H);
+  const from = last || [x, y], n = Math.max(Math.abs(x - from[0]), Math.abs(y - from[1]), 1);
+  for (let i = 0; i <= n; i++) {
+    const px = Math.round(from[0] + (x - from[0]) * i / n), py = Math.round(from[1] + (y - from[1]) * i / n);
+    if (px >= 0 && px < W && py >= 0 && py < H) pixels[py][px] = color;
+  }
+  last = [x, y]; draw();
+}
+$("grid").onpointerdown = e => { $("grid").setPointerCapture(e.pointerId); last = null; paint(e); };
+$("grid").onpointermove = e => { if (e.buttons) paint(e); };
+shades.forEach((s, i) => {
+  const b = document.createElement("button"); b.className = "sw"; b.style.background = s; b.title = names[i];
+  b.setAttribute("aria-label", names[i]); b.setAttribute("aria-pressed", i === color);
+  b.onclick = () => { color = i; [...$("swatches").children].forEach((o, j) => o.setAttribute("aria-pressed", j === i)); };
+  $("swatches").append(b);
+});
+$("wipe").onclick = () => { pixels = pixels.map(r => r.map(() => 0)); draw(); };
+$("picGo").onclick = () => run("picture", {rows: pixels.map(r => r.join(""))});
+$("conn").onchange = async () => {
+  try { await api("connection", {connection: $("conn").value}); say("Using " + $("conn").value + "."); }
+  catch (e) { say(e.message); }
+};
+draw();
+(async () => {
+  try {
+    info = await api("info");
+    option($("conn"), info.connection, info.connection === "auto" ? "Automatic" : info.connection);
+    info.connections.filter(c => c.connection !== info.connection)
+      .forEach(c => option($("conn"), c.connection, c.connection + " – " + c.description));
+  } catch (e) { say("Can't connect: " + e.message); }
+  addMessage("{green}Hello");
+})();
+</script>
+</body>
+</html>

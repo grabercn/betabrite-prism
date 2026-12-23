@@ -1,0 +1,120 @@
+# prismsign
+
+Unofficial, open-source control software for the **BetaBrite Prism** LED sign. It replaces the old
+Windows-only Prism program with a web page, a command line tool and a small JSON API that run on
+Windows, macOS and Linux.
+
+> [!WARNING]
+> **Not yet confirmed on a working sign.** Message framing, checksums, memory setup and clock commands
+> match traffic logged by the vendor's own software, but the sign used for development hasn't responded
+> yet, probably because of a hardware fault. Reports are welcome.
+
+## Install
+
+Download the file for your system from [Releases](../../releases) and run it. The builds aren't
+code-signed, so Windows and macOS will warn you the first time.
+
+Or use Python 3.9 or newer:
+
+```
+pip install "prismsign[usb] @ git+https://github.com/grabercn/betabrite-prism"
+prismsign
+```
+
+With no command, it opens the web page at `http://127.0.0.1:8080/`.
+
+## Connect the sign
+
+You need an **RS-232** USB adapter with a 9-pin male end (not a "TTL" one) and the sign's
+phone-style cable. See [docs/CONNECTOR.md](docs/CONNECTOR.md) for pins and
+[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) if nothing happens.
+
+| `--connection` | Use |
+|---|---|
+| `auto` (default) | The only USB serial adapter. If there are several, you choose |
+| `COM3`, `/dev/ttyUSB0`, `/dev/cu.usbserial-…` | A specific serial port |
+| `tcp://192.168.1.50:3001` | A serial-to-Ethernet adapter |
+| `pl2303` | A PL2303 HX/TA adapter without Prolific's driver |
+| `usb` | A sign with its own USB port (untested) |
+| `dry-run` | Sends nothing and prints the bytes |
+
+## Command line
+
+```
+prismsign ports
+prismsign show "{green}Welcome" "{#FF00FF}It is {time}" --mode rollup
+prismsign alert "{red}{flash}Back in 5 minutes"
+prismsign end-alert
+prismsign clock
+prismsign -c COM3 beep
+prismsign clear --yes
+```
+
+`show` and pictures **replace everything stored on the sign**. `alert` doesn't: it appears on top until
+you remove it.
+
+## Formatting
+
+| Tag | Result |
+|---|---|
+| `{red}` `{green}` `{amber}` `{orange}` `{yellow}` `{brown}` `{dimred}` `{dimgreen}` | Colour |
+| `{rainbow}` `{rainbow2}` `{mix}` `{autocolor}` | Multi-colour effects |
+| `{#FF8800}` | Any RGB colour |
+| `{time}` `{date}` | Live clock and date |
+| `{flash}` … `{/flash}`, `{wide}` … `{/wide}` | Flashing, wide letters |
+| `{font:7bold}` | Fonts `5`, `5bold`, `7`, `7bold`, `7serif`, `7boldserif`, `7shadow`, `7wide`, `7widebold` |
+| `{speed:1}` to `{speed:5}`, `{nohold}` | Speed |
+| `{nl}`, `{page}` | New line, new page |
+| `{{` and `}}` | A literal brace |
+
+Text is plain ASCII. **Effects:** rotate, hold, flash, rollup, rolldown, rollleft, rollright, wipeup,
+wipedown, wipeleft, wiperight, scroll, auto, rollin, rollout, wipein, wipeout, compressed, twinkle,
+sparkle, snow, interlock, switch, spray, starburst. **Animations:** welcome, slots, newsflash, trumpet,
+thankyou, nosmoking, dontdrink, fish, fireworks, balloons, cherrybomb.
+
+## Control it from other devices
+
+By default only your own computer can reach the web page. To allow your network:
+
+```
+prismsign web --host 0.0.0.0
+```
+
+It prints a link containing an access token. Traffic isn't encrypted, so use this only on a network you
+trust, and don't forward the port to the internet.
+
+### API
+
+Send JSON with `Content-Type: application/json`, plus `X-Prism-Token` when a token is in use.
+
+| Request | Body |
+|---|---|
+| `GET /api/info` | |
+| `POST /api/show` | `{"messages": [{"text": "{red}Hi", "mode": "hold"}]}` |
+| `POST /api/alert` | `{"text": "Hi", "mode": "flash"}` |
+| `POST /api/end-alert` | `{}` |
+| `POST /api/picture` | `{"rows": ["0120…", …]}`, up to 7 rows of 80 digits, 0-8 |
+| `POST /api/clock` | `{"military": false}` |
+| `POST /api/beep`, `/reset`, `/clear`, `/query` | `{}` |
+| `POST /api/connection` | `{"connection": "COM3"}` |
+
+```
+curl -X POST http://127.0.0.1:8080/api/alert -H "Content-Type: application/json" -d '{"text":"{green}Hello"}'
+```
+
+A successful response means the bytes were sent, not that the sign showed them.
+
+## Development
+
+```
+pip install -e ".[usb]"
+python -m unittest discover -s tests
+```
+
+The protocol is documented in [docs/PROTOCOL.md](docs/PROTOCOL.md). Pushing a `v*` tag builds the
+downloads for all three systems.
+
+## License
+
+[MIT](LICENSE). Not affiliated with or endorsed by Adaptive Micro Systems. BetaBrite is a trademark of
+its owner.
