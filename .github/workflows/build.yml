@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04  # newer images don't offer Python 3.9
     strategy:
       matrix:
         python: ["3.9", "3.13"]
