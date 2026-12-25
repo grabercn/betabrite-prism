@@ -4,10 +4,10 @@ Unofficial, open-source control software for the **BetaBrite Prism** LED sign. I
 Windows-only Prism program with a web page, a command line tool and a small JSON API that run on
 Windows, macOS and Linux.
 
-> [!WARNING]
-> **Not yet confirmed on a working sign.** Message framing, checksums, memory setup and clock commands
-> match traffic logged by the vendor's own software, but the sign used for development hasn't responded
-> yet, probably because of a hardware fault. Reports are welcome.
+> [!NOTE]
+> **Confirmed on a real BetaBrite Prism** (firmware 10364001) from Windows 11 with a Sabrent CB-DB9P
+> (PL2303GS) adapter at 9600 baud: alerts display, and the sign answers queries in both 8N1 and 7E2.
+> Stored messages, pictures and setting the clock haven't been checked on the sign yet.
 
 ## Install
 
