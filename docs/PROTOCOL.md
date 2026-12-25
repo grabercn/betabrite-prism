@@ -39,7 +39,7 @@ Checksum examples **[L]**:
 | `E;` + `MMDDYY` | Date | L |
 | `E'S` / `E'M` | 12-hour / 24-hour clock | L / P |
 | `E&` + `1`-`7` | Day of week, 1 = Sunday | R |
-| `A0` + data | Priority message on top of the others. No data removes it | R |
+| `A0` + data | Priority message on top of the others. No data removes it. Limit: 125 bytes after `A0`; longer ones are ignored and `F*` reports an error. Several mode fields work | Tested |
 | `I` + label + `HHWW` + rows | Write a picture. Hex size, one digit per pixel, CR after each row | R |
 | `E(0` | Beep | R |
 | `E,` | Restart, keeping memory | R |

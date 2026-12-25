@@ -62,6 +62,7 @@ class Follower:
         self._pause = 0.0        # leave a test on the sign until then
         self._misses = 0
         self._page, self._turn, self._next = "", -1, 0.0  # the agent showing now
+        self._seen = set()       # (name, step) pairs already scrolled
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._thread = None
@@ -194,7 +195,10 @@ class Follower:
 
     def _run(self):
         while not self._stop.wait(TICK):
-            self.step()
+            try:
+                self.step()
+            except Exception as e:  # keep going, but never fail silently
+                self._text, self.error = None, f"internal error: {e!r}"
 
     def start(self):
         self.counter.start()

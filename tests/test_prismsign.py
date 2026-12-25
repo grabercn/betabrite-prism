@@ -51,6 +51,11 @@ class Protocol(unittest.TestCase):
         with self.assertRaises(p.ProtocolError):
             p.message_data("", "hold")
 
+    def test_alert_limit(self):
+        p.priority(b"x" * 125)
+        with self.assertRaises(p.ProtocolError):
+            p.priority(b"x" * 126)
+
     def test_picture(self):
         self.assertEqual(p.write_picture("P", ["01", "20"]), b"IP020201\r20\r")
         for bad in ([], [""], ["9"], ["1", "11"], ["1"] * 8, ["1" * 81]):
@@ -214,6 +219,23 @@ class Follow(unittest.TestCase):
         self.assertIn("Working", shown(92, "working")[0][0])
         self.assertIn("Done", shown(94)[0][0])
         self.assertEqual(self.at(100, "idle"), ["end_alert"])
+
+    def test_starts_from_saved_settings(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "c.json"
+            path.write_text('{"url": "", "enabled": false, "agents": true, "hosts": []}')
+            f = Follower(self.sign, path)
+            f.counter._look = lambda host: [{"name": "N" * 26, "doing": "d" * 54}] * 12
+            f.counter.step()
+            f.step(0)
+            text, mode, then = self.sign.alert.call_args[0]
+            self.assertEqual((mode, then), ("rotate", "{speed:1}{green}12 agents"))
+            Sign("dry-run").alert(text, mode, then)  # the longest page must fit
+            self.sign.reset_mock()
+            f.step(100)
+            self.assertEqual(self.sign.alert.call_args[0], ("{/flash}{green}12 agents", "hold", ""))
 
     def test_agent_activity(self):
         def line(*blocks, **extra):

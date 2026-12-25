@@ -20,7 +20,7 @@ from prismsign import protocol as p
 
 EVERY = 5.0
 TAIL = 300_000
-NAME_MAX, DOING_MAX = 26, 56  # keeps an alert short enough for the sign
+NAME_MAX, DOING_MAX = 26, 54  # keeps an alert short enough for the sign
 HOST = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(@[A-Za-z0-9_][A-Za-z0-9_.-]*)?")
 SESSION = re.compile(r"[0-9a-f]{8}-[0-9a-f-]{27}")
 REMOTE = r"""j=$("$SHELL" -lc 'PATH="$HOME/.local/bin:$PATH" claude agents --json') || exit 1

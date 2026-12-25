@@ -133,8 +133,13 @@ def write_text(label: str, data: bytes) -> bytes:
     return b"A" + _label(label) + data
 
 
+MAX_ALERT = 125  # a real sign ignores longer ones and sets its error flag
+
+
 def priority(data: bytes = b"") -> bytes:
     """Temporary message shown over everything else. Empty data removes it."""
+    if len(data) > MAX_ALERT:
+        raise ProtocolError(f"alerts can be at most {MAX_ALERT} bytes, this is {len(data)}")
     return b"A0" + data
 
 
