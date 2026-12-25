@@ -198,16 +198,22 @@ class Follow(unittest.TestCase):
         self.assertEqual(shown(2, "working"), [])
         self.assertEqual(shown(20, "working"), [("{amber}2: Game", "rotate")])
         self.assertIn("Needs you", shown(22, "needs-you")[0][0])
-        self.assertEqual(shown(24, "working"), [(one, "rotate")])
+        self.assertEqual(shown(24, "working"), [("{green}2 working", "hold")])  # both seen already
         found["me@mac"] = None
         c.step()
         self.assertEqual(c.sources[1]["error"], "offline")
-        self.assertEqual(shown(60, "working"), [])  # same agent, same text: keeps scrolling
+        self.assertEqual(shown(26, "working"), [("{green}1 working", "hold")])
+        self.assertEqual(shown(60, "working"), [])
+        found[None] = [{"name": "Sign", "doing": "Next step"}]
+        c.step()
+        self.assertEqual(shown(62, "working"), [("{amber}1: Sign {green}Next step", "rotate")])
+        self.assertEqual(shown(64, "working"), [])
+        self.assertEqual(shown(90, "working"), [("{green}1 working", "hold")])
         found[None] = []
         c.step()
-        self.assertIn("Working", shown(62, "working")[0][0])
-        self.assertIn("Done", shown(64)[0][0])
-        self.assertEqual(self.at(70, "idle"), ["end_alert"])
+        self.assertIn("Working", shown(92, "working")[0][0])
+        self.assertIn("Done", shown(94)[0][0])
+        self.assertEqual(self.at(100, "idle"), ["end_alert"])
 
     def test_agent_activity(self):
         def line(*blocks, **extra):

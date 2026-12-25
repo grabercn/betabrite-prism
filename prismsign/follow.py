@@ -13,7 +13,7 @@ from pathlib import Path
 
 from prismsign import protocol as p
 from prismsign import transport as t
-from prismsign.agents import AgentCounter, check_host
+from prismsign.agents import AgentCounter, check_host, page
 
 # state: (label, page colour, sign text, sign mode, seconds shown; 0 = until the state changes)
 # Lasting states scroll, because held text can blink as it repeats.
@@ -103,7 +103,7 @@ class Follower:
             self.save(new_url, new_enabled, new_agents)
             self.url, self.enabled, self.counter.enabled = new_url, new_enabled, new_agents
             self.state, self.error, self._misses, self._pause = None, None, 0, 0.0
-            self._text, self._until, self._page = None, None, ""
+            self._text, self._until, self._page, self._seen = None, None, "", set()
             if not (new_enabled or new_agents):
                 self._put("")
             return self.status()
@@ -128,14 +128,21 @@ class Follower:
 
     def _wanted(self, now: float) -> tuple[str, str]:
         text, mode, seconds = STATES[self.state or "idle"][2:]
-        pages = self.counter.pages
-        if pages and self.state != "needs-you":
-            # Let a page scroll through before changing it, even if the agent has moved on.
-            if now >= self._next or not self._page:
-                self._turn = (self._turn + 1) % len(pages)
-                self._page = pages[self._turn]
-                self._next = now + PAGE_BASE + PAGE_PER_CHAR * len(self._page)
-            return self._page, "rotate"
+        agents = self.counter.agents
+        if agents and self.state != "needs-you":
+            if self._page and now < self._next:
+                return self._page, "rotate"  # let it scroll through, even if the agent has moved on
+            keys = [(a["name"], a["doing"]) for a in agents]
+            self._seen &= set(keys)
+            for i in range(1, len(keys) + 1):
+                turn = (self._turn + i) % len(keys)
+                if keys[turn] not in self._seen:
+                    self._seen.add(keys[turn])
+                    self._turn, self._page = turn, page(turn + 1, agents[turn])
+                    self._next = now + PAGE_BASE + PAGE_PER_CHAR * len(self._page)
+                    return self._page, "rotate"
+            self._page = ""
+            return f"{{green}}{len(keys)} working", "hold"  # nothing new; short enough to stand still
         self._page = ""
         return ("", "hold") if seconds else (text, mode)
 

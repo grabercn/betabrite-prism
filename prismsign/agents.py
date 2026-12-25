@@ -116,6 +116,12 @@ def busy_agents(host: str | None = None) -> list[dict]:
     return found
 
 
+def page(number: int, agent: dict) -> str:
+    """A sign message for one agent: `1: name step`."""
+    name, step = (agent[k].replace("{", "{{").replace("}", "}}") for k in ("name", "doing"))
+    return f"{{amber}}{number}: {name}" + (f" {{green}}{step}" if step else "")
+
+
 class AgentCounter:
     def __init__(self, hosts=(), look=busy_agents):
         self.hosts, self._look = [check_host(h) for h in hosts], look
@@ -129,11 +135,7 @@ class AgentCounter:
 
     @property
     def pages(self) -> list[str]:
-        """One sign message per working agent: `1: name - what it's doing`."""
-        def safe(text):
-            return text.replace("{", "{{").replace("}", "}}")
-        return [f"{{amber}}{i}: {safe(a['name'])}" + (f" {{green}}{safe(a['doing'])}" if a["doing"] else "")
-                for i, a in enumerate(self.agents, 1)]
+        return [page(i, a) for i, a in enumerate(self.agents, 1)]
 
     def _one(self, host):
         name = host or "this computer"
