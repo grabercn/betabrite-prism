@@ -21,7 +21,7 @@ pip install "prismsign[usb] @ git+https://github.com/grabercn/betabrite-prism"
 prismsign
 ```
 
-With no command, it opens the web page at `http://127.0.0.1:8080/`.
+With no command, it opens the web page at `http://127.0.0.1:8377/`.
 
 ## Connect the sign
 
@@ -48,6 +48,7 @@ prismsign end-alert
 prismsign clock
 prismsign -c COM3 beep
 prismsign clear --yes
+prismsign follow http://hub.example/status
 ```
 
 `show` and pictures **replace everything stored on the sign**. `alert` doesn't: it appears on top until
@@ -71,6 +72,20 @@ Text is plain ASCII. **Effects:** rotate, hold, flash, rollup, rolldown, rolllef
 wipedown, wipeleft, wiperight, scroll, auto, rollin, rollout, wipein, wipeout, compressed, twinkle,
 sparkle, snow, interlock, switch, spray, starburst. **Animations:** welcome, slots, newsflash, trumpet,
 thankyou, nosmoking, dontdrink, fish, fireworks, balloons, cherrybomb.
+
+## Use it as a status light
+
+The sign can show what another program is doing. Give it a URL that returns JSON with an `activity` (or
+`state`) of `idle`, `thinking`, `working`, `delegating`, `needs-you`, `done` or `error`:
+
+```
+{"activity": "working"}
+```
+
+Use the **Status** panel on the web page, or `prismsign follow URL`. It checks every 2 seconds and only
+changes the sign when the state does. Going from busy to idle shows "Done" for 4 seconds, and errors show
+for 6. If the URL stops answering, the status is taken off the sign. Statuses are alerts, so stored messages
+are kept. The web app remembers the URL in `.prismsign.json` in your home folder.
 
 ## Control it from other devices
 
@@ -96,10 +111,13 @@ Send JSON with `Content-Type: application/json`, plus `X-Prism-Token` when a tok
 | `POST /api/picture` | `{"rows": ["0120…", …]}`, up to 7 rows of 80 digits, 0-8 |
 | `POST /api/clock` | `{"military": false}` |
 | `POST /api/beep`, `/reset`, `/clear`, `/query` | `{}` |
+| `GET /api/follow` | |
+| `POST /api/follow` | `{"url": "http://hub.example/status", "enabled": true}` |
+| `POST /api/follow/test` | `{"state": "working"}` |
 | `POST /api/connection` | `{"connection": "COM3"}` |
 
 ```
-curl -X POST http://127.0.0.1:8080/api/alert -H "Content-Type: application/json" -d '{"text":"{green}Hello"}'
+curl -X POST http://127.0.0.1:8377/api/alert -H "Content-Type: application/json" -d '{"text":"{green}Hello"}'
 ```
 
 A successful response means the bytes were sent, not that the sign showed them.

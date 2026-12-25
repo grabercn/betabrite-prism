@@ -46,6 +46,14 @@ button:disabled{opacity:.5;cursor:default}
 </section>
 
 <section>
+<h2>Status</h2>
+<p>Shows what another program is doing. It changes only when that program's state does, and stored messages are kept.</p>
+<div class="row"><input id="fUrl" type="url" placeholder="http://…/status" aria-label="Status URL" style="flex:1 1 240px;min-width:0"><button class="go" id="fGo">Start following</button></div>
+<p id="fNow" role="status"></p>
+<div class="row" id="fStates"></div>
+</section>
+
+<section>
 <h2>Picture</h2>
 <p>Draw on the 80 by 7 display. Sending replaces everything stored on the sign.</p>
 <canvas id="grid" width="800" height="70" role="img" aria-label="Pixel drawing area, 80 by 7"></canvas>
@@ -146,6 +154,28 @@ $("conn").onchange = async () => {
   try { await api("connection", {connection: $("conn").value}); say("Using " + $("conn").value + "."); }
   catch (e) { say(e.message); }
 };
+let following = false, urlEdited = false;
+function showFollow(f) {
+  following = f.enabled;
+  $("fGo").textContent = following ? "Stop following" : "Start following";
+  if (!urlEdited && document.activeElement !== $("fUrl")) $("fUrl").value = f.url;
+  const now = f.states.find(s => s.state === f.state);
+  $("fNow").textContent = f.error ? "Problem: " + f.error : !following ? "Off." : now ? "Now: " + now.label : "Checking…";
+  if (!$("fStates").children.length) f.states.forEach(s => {
+    const b = document.createElement("button"); b.textContent = "Test " + s.label; b.style.borderLeft = "6px solid " + s.color;
+    b.onclick = () => setFollow("follow/test", {state: s.state}, "Sent. It clears after 5 seconds.");
+    $("fStates").append(b);
+  });
+}
+async function setFollow(path, body, done) {
+  try { const f = await api(path, body); if (path === "follow") urlEdited = false; showFollow(f); say(done); }
+  catch (e) { say("Not done: " + e.message); }
+}
+$("fUrl").oninput = () => urlEdited = true;
+$("fGo").onclick = () => setFollow("follow", following ? {enabled: false} : {url: $("fUrl").value, enabled: true},
+  following ? "Stopped following." : "Following.");
+const pollFollow = () => api("follow").then(showFollow).catch(() => { $("fNow").textContent = "Can't reach the sign app."; });
+pollFollow(); setInterval(pollFollow, 3000);
 draw();
 (async () => {
   try {

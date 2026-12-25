@@ -4,11 +4,13 @@ from __future__ import annotations
 import argparse
 import sys
 import threading
+import time
 import webbrowser
 
 from prismsign import __version__
 from prismsign import protocol as p
 from prismsign import transport as t
+from prismsign.follow import CONFIG, Follower
 from prismsign.sign import Sign
 
 
@@ -38,18 +40,45 @@ def parser() -> argparse.ArgumentParser:
         sub.add_parser(name, help=text)
     s = sub.add_parser("clear", help="erase all stored messages")
     s.add_argument("--yes", action="store_true", required=True, help="confirm erasing")
+    s = sub.add_parser("follow", help="show the state from a JSON status URL until stopped")
+    s.add_argument("url")
     s = sub.add_parser("web", help="start the web interface")
     s.add_argument("--host", default="127.0.0.1", help="0.0.0.0 allows other devices (uses a token)")
-    s.add_argument("--port", type=int, default=8080)
+    s.add_argument("--port", type=int, default=8377)
     s.add_argument("--token", help="access token (generated when needed)")
     s.add_argument("--no-browser", action="store_true")
     return a
 
 
-def serve(sign: Sign, host="127.0.0.1", port=8080, token=None, browser=True) -> int:
+def follow(sign: Sign, url: str) -> int:
+    f = Follower(sign)
+    try:
+        f.configure(url, True)
+    except p.ProtocolError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print("Following. Press Ctrl+C to stop.", flush=True)
+    f.start()
+    seen = None
+    try:
+        while True:
+            now = f.error or f.state
+            if now and now != seen:
+                seen = now
+                print(time.strftime("%H:%M:%S"), now, flush=True)
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        f.close()
+    return 0
+
+
+def serve(sign: Sign, host="127.0.0.1", port=8377, token=None, browser=True) -> int:
     from prismsign.web import make_server
     try:
-        server = make_server(sign, host, port, token)
+        follower = Follower(sign, CONFIG)
+        server = make_server(sign, host, port, token, follower)
     except OSError as e:
         print(f"error: cannot listen on {host}:{port}: {e}", file=sys.stderr)
         return 1
@@ -60,12 +89,14 @@ def serve(sign: Sign, host="127.0.0.1", port=8080, token=None, browser=True) -> 
         print("From another device, replace 'localhost' with this computer's IP address.", flush=True)
     if browser:
         threading.Timer(0.5, webbrowser.open, (url,)).start()
+    follower.start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         server.server_close()
+        follower.close()
     return 0
 
 
@@ -74,6 +105,8 @@ def main(argv: list[str] | None = None) -> int:
     sign = Sign(a.connection, a.baud, a.framing, a.address)
     if a.cmd is None:
         return serve(sign)
+    if a.cmd == "follow":
+        return follow(sign, a.url)
     if a.cmd == "web":
         return serve(sign, a.host, a.port, a.token, not a.no_browser)
     try:

@@ -9,6 +9,7 @@ from unittest import mock
 from prismsign import protocol as p
 from prismsign import transport as t
 from prismsign.cli import main
+from prismsign.follow import Follower
 from prismsign.sign import Sign
 from prismsign.web import make_server
 
@@ -142,6 +143,74 @@ class Web(unittest.TestCase):
         public = make_server(Sign("dry-run"), "0.0.0.0", 0)
         self.addCleanup(public.server_close)
         self.assertTrue(public.token)
+
+
+class Follow(unittest.TestCase):
+    def setUp(self):
+        self.sign, self.now = mock.Mock(), "idle"
+
+        def fetch(url):
+            if isinstance(self.now, Exception):
+                raise self.now
+            return self.now
+        self.f = Follower(self.sign, fetch=fetch)
+        self.f.configure("http://hub/status", True)
+
+    def at(self, second, state):
+        self.sign.reset_mock()
+        self.now = state
+        self.f.step(second)
+        return [c[0] + (":" + c[1][0].split("}")[1] if c[1] else "") for c in self.sign.method_calls]
+
+    def test_only_changes_are_sent(self):
+        self.assertEqual(self.at(0, "idle"), ["end_alert"])
+        self.assertEqual(self.at(2, "idle"), [])
+        self.assertEqual(self.at(4, "working"), ["alert:Working"])
+        self.assertEqual(self.at(6, "working"), [])
+        self.assertEqual(self.at(8, "idle"), ["alert:Done"])
+        self.assertEqual(self.at(10, "idle"), [])
+        self.assertEqual(self.at(12, "idle"), ["end_alert"])
+        self.assertEqual(self.at(14, "error"), ["alert:Error"])
+        self.assertEqual(self.at(20, "error"), ["end_alert"])
+        self.assertEqual(self.at(22, "idle"), ["end_alert"])
+
+    def test_lost_status_clears_the_sign(self):
+        self.at(0, "working")
+        gone = OSError("gone")
+        self.assertEqual([self.at(s, gone) for s in (2, 4, 6, 8)], [[], [], ["end_alert"], []])
+        self.assertIn("gone", self.f.status()["error"])
+        self.assertEqual(self.at(10, "working"), ["alert:Working"])
+        self.assertIsNone(self.f.error)
+
+    def test_unplugged_sign_is_retried(self):
+        self.sign.alert.side_effect = t.TransportError("unplugged")
+        self.at(0, "working")
+        self.assertEqual(self.f.error, "unplugged")
+        self.sign.alert.side_effect = None
+        self.assertEqual(self.at(2, "working"), ["alert:Working"])
+
+    def test_settings_are_kept(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "c.json"
+            Follower(self.sign, path).configure("http://hub/x", True)
+            again = Follower(self.sign, path)
+            self.assertEqual((again.url, again.enabled), ("http://hub/x", True))
+            path.write_text("[]")
+            self.assertFalse(Follower(self.sign, path).enabled)
+
+    def test_web(self):
+        w = Web()
+        self.addCleanup(w.doCleanups)
+        s = w.start()
+        self.assertEqual(w.call(s, "/api/follow")[0], 200)
+        for state in ("idle", "thinking", "working", "delegating", "needs-you", "done", "error"):
+            self.assertEqual(w.call(s, "/api/follow/test", {"state": state})[0], 200, state)
+        for path, body in (("", {"url": "file:///etc/passwd"}), ("", {"enabled": True}),
+                           ("", {"enabled": "yes"}), ("/test", {"state": "x"})):
+            self.assertEqual(w.call(s, "/api/follow" + path, body)[0], 400, body)
+        self.assertEqual(w.call(s, "/api/follow", Host="evil.example")[0], 403)
 
 
 class Cli(unittest.TestCase):

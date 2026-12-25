@@ -9,6 +9,7 @@ from pathlib import Path
 
 from prismsign import protocol as p
 from prismsign import transport as t
+from prismsign.follow import Follower
 from prismsign.sign import Sign
 
 LOCAL = ("127.0.0.1", "localhost")
@@ -88,10 +89,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             page = Path(__file__).with_name("static") / "index.html"
             return self._reply(200, page.read_bytes(), "text/html; charset=utf-8")
-        if path != "/api/info":
+        if path not in ("/api/info", "/api/follow"):
             return self._json(404, {"error": "not found"})
         if not self._allowed():
             return
+        if path == "/api/follow":
+            return self._json(200, self.server.follower.status())
         s = self.server.sign
         self._json(200, {"connection": s.connection, "baud": s.baud, "framing": s.framing,
                          "connections": t.list_connections(), "modes": list(p.MODES),
@@ -131,17 +134,26 @@ class Handler(BaseHTTPRequestHandler):
                 raise p.ProtocolError("unknown connection")
             sign.connection = choice
             return self._json(200, {"connection": choice})
+        if self.path == "/api/follow":
+            enabled = data.get("enabled")
+            if enabled is not None and not isinstance(enabled, bool):
+                raise p.ProtocolError("enabled must be true or false")
+            url = _text(data, "url") if "url" in data else None
+            return self._json(200, self.server.follower.configure(url, enabled))
+        if self.path == "/api/follow/test":
+            return self._json(200, self.server.follower.test(_text(data, "state")))
         action = ACTIONS.get(self.path[5:]) if self.path.startswith("/api/") else None
         if action is None:
             return self._json(404, {"error": "not found"})
         self._json(200, action(sign, data))
 
 
-def make_server(sign: Sign, host: str = "127.0.0.1", port: int = 8080,
-                token: str | None = None) -> ThreadingHTTPServer:
+def make_server(sign: Sign, host: str = "127.0.0.1", port: int = 8377,
+                token: str | None = None, follower: Follower | None = None) -> ThreadingHTTPServer:
     server = ThreadingHTTPServer((host, port), Handler)
     server.daemon_threads = True
     server.sign, server.initial = sign, sign.connection
+    server.follower = follower or Follower(sign)
     # Anything reachable from the network always gets a token.
     server.token = token or (None if host in LOCAL else secrets.token_urlsafe(12))
     return server
