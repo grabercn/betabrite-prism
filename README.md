@@ -90,12 +90,12 @@ are kept. The web app remembers the URL in `.prismsign.json` in your home folder
 ### Show Claude Code agents
 
 Tick **Show working Claude Code agents** in the Status panel. Each busy agent takes a turn scrolling across the
-sign with its name and latest step, such as `1: Website - Run the tests`, then `2: Game - Editing map.py`.
+sign with its latest step, such as `1: Run the tests`, then `2: Editing map.py`.
 Each
 step scrolls once; when there's nothing new, the sign shows a still count, such as "2 agents". With none
 working, nothing is shown. It needs Claude Code installed.
 
-This puts session names and lines of agents' replies on the sign and the web page, so think about who can see
+This puts lines of agents' replies on the sign, and session names too on the web page, so think about who can see
 them. It uses an agent's own words or a step's short description, never raw commands or file contents.
 
 To include another macOS or Linux computer, set up SSH key login to it, run this, and restart the app:

@@ -181,7 +181,7 @@ class Follow(unittest.TestCase):
         self.assertEqual(self.at(22, "idle"), [])
 
     def test_agent_pages(self):
-        here, mac = [{"name": "Sign", "doing": "Testing {x}"}], [{"name": "Game", "doing": ""}]
+        here, mac = [{"name": "Sign", "doing": "Testing {x}"}], [{"name": "Game", "doing": "Play"}, {"name": "Quiet", "doing": ""}]
         found = {None: here, "me@mac": mac}
 
         def look(host):
@@ -191,8 +191,8 @@ class Follow(unittest.TestCase):
         c = self.f.counter = AgentCounter(["me@mac"], look)
         self.f.configure(agents=True)
         c.step()
-        one = "{amber}1: Sign {green}Testing {{x}}"
-        self.assertEqual(c.pages, [one, "{amber}2: Game"])
+        one = "{amber}1: {green}Testing {{x}}"
+        self.assertEqual(c.pages, [one, "{amber}2: {green}Play"])
         for page in c.pages:
             p.markup(page)
 
@@ -201,9 +201,9 @@ class Follow(unittest.TestCase):
             return [(x[1][0].replace("{/flash}", "", 1), x[1][1]) for x in self.sign.method_calls]
         self.assertEqual(shown(0), [(one, "rotate")])
         self.assertEqual(shown(2, "working"), [])
-        self.assertEqual(shown(20, "working"), [("{amber}2: Game", "rotate")])
+        self.assertEqual(shown(20, "working"), [("{amber}2: {green}Play", "rotate")])
         self.assertIn("Needs you", shown(22, "needs-you")[0][0])
-        self.assertEqual(shown(24, "working"), [("{green}2 agents", "hold")])  # both seen already
+        self.assertEqual(shown(24, "working"), [("{green}3 agents", "hold")])  # both seen already
         found["me@mac"] = None
         c.step()
         self.assertEqual(c.sources[1]["error"], "offline")
@@ -211,7 +211,7 @@ class Follow(unittest.TestCase):
         self.assertEqual(shown(60, "working"), [])
         found[None] = [{"name": "Sign", "doing": "Next step"}]
         c.step()
-        self.assertEqual(shown(62, "working"), [("{amber}1: Sign {green}Next step", "rotate")])
+        self.assertEqual(shown(62, "working"), [("{amber}1: {green}Next step", "rotate")])
         self.assertEqual(shown(64, "working"), [])
         self.assertEqual(shown(90, "working"), [("{green}1 agent", "hold")])
         found[None] = []
@@ -227,7 +227,7 @@ class Follow(unittest.TestCase):
             path = Path(d) / "c.json"
             path.write_text('{"url": "", "enabled": false, "agents": true, "hosts": []}')
             f = Follower(self.sign, path)
-            f.counter._look = lambda host: [{"name": "N" * 26, "doing": "d" * 54}] * 12
+            f.counter._look = lambda host: [{"name": "N" * 26, "doing": "d" * 80}] * 12
             f.counter.step()
             f.step(0)
             text, mode, then = self.sign.alert.call_args[0]

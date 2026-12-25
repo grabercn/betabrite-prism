@@ -20,7 +20,7 @@ from prismsign import protocol as p
 
 EVERY = 5.0
 TAIL = 300_000
-NAME_MAX, DOING_MAX = 26, 54  # keeps an alert short enough for the sign
+NAME_MAX, DOING_MAX = 26, 80  # keeps an alert short enough for the sign
 HOST = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(@[A-Za-z0-9_][A-Za-z0-9_.-]*)?")
 SESSION = re.compile(r"[0-9a-f]{8}-[0-9a-f-]{27}")
 REMOTE = r"""j=$("$SHELL" -lc 'PATH="$HOME/.local/bin:$PATH" claude agents --json') || exit 1
@@ -117,9 +117,9 @@ def busy_agents(host: str | None = None) -> list[dict]:
 
 
 def page(number: int, agent: dict) -> str:
-    """A sign message for one agent: `1: name step`."""
-    name, step = (agent[k].replace("{", "{{").replace("}", "}}") for k in ("name", "doing"))
-    return f"{{amber}}{number}: {name}" + (f" {{green}}{step}" if step else "")
+    """A sign message for one agent: `1: step`."""
+    step = agent["doing"].replace("{", "{{").replace("}", "}}")
+    return f"{{amber}}{number}: {{green}}{step}"
 
 
 class AgentCounter:
@@ -135,7 +135,7 @@ class AgentCounter:
 
     @property
     def pages(self) -> list[str]:
-        return [page(i, a) for i, a in enumerate(self.agents, 1)]
+        return [page(i, a) for i, a in enumerate(self.agents, 1) if a["doing"]]
 
     def _one(self, host):
         name = host or "this computer"

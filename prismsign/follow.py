@@ -138,7 +138,7 @@ class Follower:
             self._seen &= set(keys)
             for i in range(1, len(keys) + 1):
                 turn = (self._turn + i) % len(keys)
-                if keys[turn] not in self._seen:
+                if agents[turn]["doing"] and keys[turn] not in self._seen:
                     self._seen.add(keys[turn])
                     self._turn, self._page = turn, page(turn + 1, agents[turn])
                     self._next = now + PAGE_BASE + PAGE_PER_CHAR * len(self._page)
