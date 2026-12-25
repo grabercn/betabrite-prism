@@ -13,6 +13,7 @@ from pathlib import Path
 
 from prismsign import protocol as p
 from prismsign import transport as t
+from prismsign.agents import AgentCounter, check_host
 
 # state: (label, page colour, sign text, sign mode, seconds shown; 0 = until the state changes)
 STATES = {
@@ -48,46 +49,59 @@ def fetch_state(url: str) -> str:
 
 
 class Follower:
-    def __init__(self, sign, config: Path | None = None, fetch=fetch_state):
+    def __init__(self, sign, config: Path | None = None, fetch=fetch_state, counter=None):
         self.sign, self.config, self.fetch = sign, config, fetch
         self.url, self.enabled = "", False
-        self.state = None        # last state handled; None = send the real state again
+        self.state = None        # last state handled; None = unknown
         self.error = None
-        self._shown = False      # one of our alerts is on the sign
+        self._text = None        # what we last put on the sign; "" = nothing, None = send it again
         self._until = None       # when a timed alert ends
         self._pause = 0.0        # leave a test on the sign until then
         self._misses = 0
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._thread = None
+        hosts, count = [], False
         if config and config.exists():
             try:
                 saved = json.loads(config.read_text("utf-8"))
-                self.url = check_url(saved["url"])
-                self.enabled = saved.get("enabled") is True
+                self.url = check_url(saved["url"]) if saved.get("url") else ""
+                self.enabled = bool(self.url) and saved.get("enabled") is True
+                hosts = [check_host(h) for h in saved.get("hosts", [])]
+                count = saved.get("agents") is True
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
                 self.error = f"could not read {config}: {e}"
+        self.counter = counter or AgentCounter(hosts)
+        self.counter.enabled = count
 
     def status(self) -> dict:
         return {"enabled": self.enabled, "url": self.url, "state": self.state, "error": self.error,
+                "agents": self.counter.status(),
                 "states": [{"state": k, "label": v[0], "color": v[1]} for k, v in STATES.items()]}
 
-    def configure(self, url: str | None = None, enabled: bool | None = None) -> dict:
+    def save(self, url: str, enabled: bool, agents: bool):
+        if self.config:
+            try:
+                self.config.write_text(json.dumps({"url": url, "enabled": enabled, "agents": agents,
+                                                   "hosts": self.counter.hosts}), "utf-8")
+                os.chmod(self.config, 0o600)
+            except OSError as e:
+                raise p.ProtocolError(f"could not save settings: {e}") from e
+
+    def configure(self, url: str | None = None, enabled: bool | None = None,
+                  agents: bool | None = None) -> dict:
         with self._lock:
             new_url = self.url if url is None else check_url(url)
             new_enabled = self.enabled if enabled is None else enabled
+            new_agents = self.counter.enabled if agents is None else agents
             if new_enabled and not new_url:
                 raise p.ProtocolError("enter a status URL first")
-            if self.config:
-                try:
-                    self.config.write_text(json.dumps({"url": new_url, "enabled": new_enabled}), "utf-8")
-                    os.chmod(self.config, 0o600)
-                except OSError as e:
-                    raise p.ProtocolError(f"could not save settings: {e}") from e
-            self.url, self.enabled = new_url, new_enabled
+            self.save(new_url, new_enabled, new_agents)
+            self.url, self.enabled, self.counter.enabled = new_url, new_enabled, new_agents
             self.state, self.error, self._misses, self._pause = None, None, 0, 0.0
-            if not self.enabled:
-                self._end()
+            self._text, self._until = None, None
+            if not (new_enabled or new_agents):
+                self._put("")
             return self.status()
 
     def test(self, state: str) -> dict:
@@ -95,76 +109,89 @@ class Follower:
             raise p.ProtocolError("unknown state")
         with self._lock:
             now = time.monotonic()
-            self._put(state, now)
-            self._until = now + TEST_HOLD if self._shown else None
-            self.state, self._pause = None, now + TEST_HOLD
+            self._put(*STATES[state][2:4])
+            self._until = self._pause = now + TEST_HOLD
+            self.state = None
             return self.status()
 
-    def _end(self):
-        self.sign.end_alert()
-        self._shown, self._until = False, None
+    def _put(self, text: str, mode: str = "hold"):
+        self._text = None  # unknown until the sign has taken it
+        if text:
+            self.sign.alert(text, mode)
+        else:
+            self.sign.end_alert()
+        self._text = text
 
-    def _put(self, state: str, now: float):
-        _, _, text, mode, seconds = STATES[state]
-        if not text:
-            return self._end()
-        self.sign.alert(text, mode)
-        self._shown, self._until = True, now + seconds if seconds else None
+    def _wanted(self) -> tuple[str, str]:
+        n = self.counter.total
+        text, mode, seconds = STATES[self.state or "idle"][2:]
+        if text and not seconds:
+            return (f"{text} {n}" if n else text), mode
+        return (f"{{#00FF00}}{n} agent{'' if n == 1 else 's'}" if n else ""), "hold"
+
+    def _update(self, state: str | None, now: float):
+        if state != self.state:
+            worked = state == "idle" and self.state not in (None, "idle", "done", "error")
+            brief = "done" if worked else state if state in ("done", "error") else None
+            self._until = None
+            if brief:
+                _, _, text, mode, seconds = STATES[brief]
+                self._put(text, mode)
+                self._until = now + seconds
+            self.state = state
+        if self._until is not None:
+            if now < self._until:
+                return
+            self._until = None
+        text, mode = self._wanted()
+        if text != self._text:
+            self._put(text, mode)
 
     def step(self, now: float | None = None):
         """One look at the status. Never raises for a missing sign or status page."""
-        with self._lock:
-            now = time.monotonic() if now is None else now
+        now = time.monotonic() if now is None else now
+        url = self.url if self.enabled else None
+        state = problem = None
+        if url and now >= self._pause:
             try:
-                if self._until is not None and now >= self._until:
-                    self._end()
-                if not self.enabled or now < self._pause:
-                    return
-                url = self.url
-            except (p.ProtocolError, t.TransportError) as e:
-                self.error = str(e)
-                return
-        try:
-            state, problem = self.fetch(url), None
-        except Exception as e:  # any bad answer or network fault only means "unknown for now"
-            state, problem = None, f"can't read the status: {e}"[:300]
+                state = self.fetch(url)
+            except Exception as e:  # any bad answer or network fault only means "unknown for now"
+                problem = f"can't read the status: {e}"[:300]
         with self._lock:
-            if not self.enabled or url != self.url or now < self._pause:
-                return  # settings changed while we were waiting
+            if now < self._pause or url != (self.url if self.enabled else None):
+                return  # testing, or settings changed while we were waiting
             try:
-                if problem:
-                    self.error = problem
-                    self._misses += 1
-                    if self._misses >= MAX_MISSES:  # don't leave an old state showing
-                        self.state = None
-                        if self._shown:
-                            self._end()
+                if not (self.enabled or self.counter.enabled):
+                    if self._until is not None:  # a test has ended
+                        self._put("")
+                        self._until = None
                     return
-                self._misses = 0
-                if state != self.state:
-                    worked = state == "idle" and self.state not in (None, "idle", "done", "error")
-                    self._put("done" if worked else state, now)
-                    self.state = state
-                self.error = None
+                self._misses = self._misses + 1 if problem else 0
+                if problem and self._misses < MAX_MISSES:
+                    state = self.state  # a short gap; after that, don't leave an old state showing
+                self._update(state, now)
+                self.error = problem
             except (p.ProtocolError, t.TransportError) as e:
-                self.state, self.error = None, str(e)  # try again next time
+                self.state, self._text, self.error = None, None, str(e)  # try again next time
 
     def _run(self):
         while not self._stop.wait(TICK):
             self.step()
 
     def start(self):
+        self.counter.start()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
 
     def close(self):
         """Stop and take our alert off the sign."""
         self._stop.set()
+        self.counter.close()
         if self._thread:
             self._thread.join(10)
         with self._lock:
-            if self._shown:
+            if self._text:
                 try:
-                    self._end()
+                    self._put("")
                 except (p.ProtocolError, t.TransportError):
                     pass

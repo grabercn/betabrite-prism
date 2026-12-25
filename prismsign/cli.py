@@ -10,6 +10,7 @@ import webbrowser
 from prismsign import __version__
 from prismsign import protocol as p
 from prismsign import transport as t
+from prismsign.agents import check_host
 from prismsign.follow import CONFIG, Follower
 from prismsign.sign import Sign
 
@@ -42,12 +43,39 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--yes", action="store_true", required=True, help="confirm erasing")
     s = sub.add_parser("follow", help="show the state from a JSON status URL until stopped")
     s.add_argument("url")
+    s = sub.add_parser("agents", help="count working Claude Code agents, and choose which computers count")
+    s.add_argument("--add", metavar="USER@HOST", help="also count this computer, over SSH")
+    s.add_argument("--remove", metavar="USER@HOST")
     s = sub.add_parser("web", help="start the web interface")
     s.add_argument("--host", default="127.0.0.1", help="0.0.0.0 allows other devices (uses a token)")
     s.add_argument("--port", type=int, default=8377)
     s.add_argument("--token", help="access token (generated when needed)")
     s.add_argument("--no-browser", action="store_true")
     return a
+
+
+def agents(add: str | None, remove: str | None) -> int:
+    f = Follower(None, CONFIG)
+    c = f.counter
+    try:
+        if f.error:
+            raise p.ProtocolError(f.error)
+        if add and check_host(add) not in c.hosts:
+            c.hosts.append(add)
+        if remove in c.hosts:
+            c.hosts.remove(remove)
+        if add or remove:
+            f.save(f.url, f.enabled, c.enabled)
+            print("Saved. Restart the web app to use it.")
+    except p.ProtocolError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    c.enabled = True
+    c.step()
+    for s in c.sources:
+        print(f"{s['name']:<32}{s['error'] or s['count']}")
+    print(f"{'Working now':<32}{c.total}")
+    return 0
 
 
 def follow(sign: Sign, url: str) -> int:
@@ -105,6 +133,8 @@ def main(argv: list[str] | None = None) -> int:
     sign = Sign(a.connection, a.baud, a.framing, a.address)
     if a.cmd is None:
         return serve(sign)
+    if a.cmd == "agents":
+        return agents(a.add, a.remove)
     if a.cmd == "follow":
         return follow(sign, a.url)
     if a.cmd == "web":

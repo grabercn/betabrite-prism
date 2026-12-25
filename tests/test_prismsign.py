@@ -8,6 +8,7 @@ from unittest import mock
 
 from prismsign import protocol as p
 from prismsign import transport as t
+from prismsign.agents import AgentCounter, check_host, count_busy
 from prismsign.cli import main
 from prismsign.follow import Follower
 from prismsign.sign import Sign
@@ -172,7 +173,45 @@ class Follow(unittest.TestCase):
         self.assertEqual(self.at(12, "idle"), ["end_alert"])
         self.assertEqual(self.at(14, "error"), ["alert:Error"])
         self.assertEqual(self.at(20, "error"), ["end_alert"])
-        self.assertEqual(self.at(22, "idle"), ["end_alert"])
+        self.assertEqual(self.at(22, "idle"), [])
+
+    def test_agent_count(self):
+        counts = {None: 1, "me@mac": 2}
+
+        def count(host):
+            if counts[host] is None:
+                raise OSError("offline")
+            return counts[host]
+        c = self.f.counter = AgentCounter(["me@mac"], count)
+        self.f.configure(agents=True)
+        c.step()
+        self.assertEqual(self.at(0, "idle"), ["alert:3 agents"])
+        self.assertEqual(self.at(2, "working"), ["alert:Working 3"])
+        counts["me@mac"] = None
+        c.step()
+        self.assertEqual(self.at(4, "working"), ["alert:Working 1"])
+        self.assertEqual(c.sources[1]["error"], "offline")
+        self.assertEqual(self.at(6, "idle"), ["alert:Done"])
+        self.assertEqual(self.at(8, "idle"), [])
+        self.assertEqual(self.at(10, "idle"), ["alert:1 agent"])
+        counts[None] = 0
+        c.step()
+        self.assertEqual(self.at(12, "idle"), ["end_alert"])
+        self.f.configure(enabled=False)
+        counts[None] = 1
+        c.step()
+        self.assertEqual(self.at(14, "idle"), ["alert:1 agent"])
+
+    def test_agent_hosts_and_command(self):
+        for bad in ("-oProxyCommand=x", "a b", "a@-b", "", None, "a;b"):
+            with self.assertRaises(p.ProtocolError):
+                check_host(bad)
+        done = mock.Mock(returncode=0, stdout='[{"status":"busy"},{"status":"idle"},{}]')
+        with mock.patch("shutil.which", return_value="claude"), \
+                mock.patch("subprocess.run", return_value=done) as run:
+            self.assertEqual(count_busy(), 1)
+            self.assertEqual(count_busy("me@mac"), 1)
+            self.assertIn("me@mac", run.call_args[0][0])
 
     def test_lost_status_clears_the_sign(self):
         self.at(0, "working")

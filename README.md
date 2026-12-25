@@ -87,6 +87,19 @@ changes the sign when the state does. Going from busy to idle shows "Done" for 4
 for 6. If the URL stops answering, the status is taken off the sign. Statuses are alerts, so stored messages
 are kept. The web app remembers the URL in `.prismsign.json` in your home folder.
 
+### Count Claude Code agents
+
+Tick **Count working Claude Code agents** in the Status panel to show how many are busy, such as "3 agents"
+or "Working 3". With none working, the count is hidden. It needs Claude Code installed. To include another
+macOS or Linux computer, set up SSH key login to it first, then:
+
+```
+prismsign agents --add user@computer
+```
+
+`prismsign agents` alone prints the current count for each computer. Cloud sessions aren't counted, because
+the `claude agents --json` command it uses only lists sessions on one computer.
+
 ## Control it from other devices
 
 By default only your own computer can reach the web page. To allow your network:
@@ -112,7 +125,7 @@ Send JSON with `Content-Type: application/json`, plus `X-Prism-Token` when a tok
 | `POST /api/clock` | `{"military": false}` |
 | `POST /api/beep`, `/reset`, `/clear`, `/query` | `{}` |
 | `GET /api/follow` | |
-| `POST /api/follow` | `{"url": "http://hub.example/status", "enabled": true}` |
+| `POST /api/follow` | `{"url": "http://hub.example/status", "enabled": true, "agents": true}` |
 | `POST /api/follow/test` | `{"state": "working"}` |
 | `POST /api/connection` | `{"connection": "COM3"}` |
 

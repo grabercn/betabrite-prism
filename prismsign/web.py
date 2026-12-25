@@ -135,11 +135,11 @@ class Handler(BaseHTTPRequestHandler):
             sign.connection = choice
             return self._json(200, {"connection": choice})
         if self.path == "/api/follow":
-            enabled = data.get("enabled")
-            if enabled is not None and not isinstance(enabled, bool):
-                raise p.ProtocolError("enabled must be true or false")
+            enabled, agents = data.get("enabled"), data.get("agents")
+            if any(v is not None and not isinstance(v, bool) for v in (enabled, agents)):
+                raise p.ProtocolError("enabled and agents must be true or false")
             url = _text(data, "url") if "url" in data else None
-            return self._json(200, self.server.follower.configure(url, enabled))
+            return self._json(200, self.server.follower.configure(url, enabled, agents))
         if self.path == "/api/follow/test":
             return self._json(200, self.server.follower.test(_text(data, "state")))
         action = ACTIONS.get(self.path[5:]) if self.path.startswith("/api/") else None
