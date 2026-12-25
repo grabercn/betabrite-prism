@@ -8,7 +8,7 @@ from unittest import mock
 
 from prismsign import protocol as p
 from prismsign import transport as t
-from prismsign.agents import AgentCounter, check_host, count_busy
+from prismsign.agents import AgentCounter, busy_agents, check_host, clean, doing
 from prismsign.cli import main
 from prismsign.follow import Follower
 from prismsign.sign import Sign
@@ -161,7 +161,7 @@ class Follow(unittest.TestCase):
         self.sign.reset_mock()
         self.now = state
         self.f.step(second)
-        return [c[0] + (":" + c[1][0].split("}")[1] if c[1] else "") for c in self.sign.method_calls]
+        return [c[0] + (":" + c[1][0].split("}")[-1] if c[1] else "") for c in self.sign.method_calls]
 
     def test_only_changes_are_sent(self):
         self.assertEqual(self.at(0, "idle"), ["end_alert"])
@@ -175,44 +175,65 @@ class Follow(unittest.TestCase):
         self.assertEqual(self.at(20, "error"), ["end_alert"])
         self.assertEqual(self.at(22, "idle"), [])
 
-    def test_agent_count(self):
-        counts = {None: 1, "me@mac": 2}
+    def test_agent_pages(self):
+        here, mac = [{"name": "Sign", "doing": "Testing {x}"}], [{"name": "Game", "doing": ""}]
+        found = {None: here, "me@mac": mac}
 
-        def count(host):
-            if counts[host] is None:
+        def look(host):
+            if found[host] is None:
                 raise OSError("offline")
-            return counts[host]
-        c = self.f.counter = AgentCounter(["me@mac"], count)
+            return found[host]
+        c = self.f.counter = AgentCounter(["me@mac"], look)
         self.f.configure(agents=True)
         c.step()
-        self.assertEqual(self.at(0, "idle"), ["alert:3 agents"])
-        self.assertEqual(self.at(2, "working"), ["alert:Working 3"])
-        counts["me@mac"] = None
+        one = "{amber}1: Sign {green}Testing {{x}}"
+        self.assertEqual(c.pages, [one, "{amber}2: Game"])
+        for page in c.pages:
+            p.markup(page)
+
+        def shown(second, state="idle"):
+            self.at(second, state)
+            return [(x[1][0].replace("{/flash}", "", 1), x[1][1]) for x in self.sign.method_calls]
+        self.assertEqual(shown(0), [(one, "rotate")])
+        self.assertEqual(shown(2, "working"), [])
+        self.assertEqual(shown(20, "working"), [("{amber}2: Game", "rotate")])
+        self.assertIn("Needs you", shown(22, "needs-you")[0][0])
+        self.assertEqual(shown(24, "working"), [(one, "rotate")])
+        found["me@mac"] = None
         c.step()
-        self.assertEqual(self.at(4, "working"), ["alert:Working 1"])
         self.assertEqual(c.sources[1]["error"], "offline")
-        self.assertEqual(self.at(6, "idle"), ["alert:Done"])
-        self.assertEqual(self.at(8, "idle"), [])
-        self.assertEqual(self.at(10, "idle"), ["alert:1 agent"])
-        counts[None] = 0
+        self.assertEqual(shown(60, "working"), [])  # same agent, same text: keeps scrolling
+        found[None] = []
         c.step()
-        self.assertEqual(self.at(12, "idle"), ["end_alert"])
-        self.f.configure(enabled=False)
-        counts[None] = 1
-        c.step()
-        self.assertEqual(self.at(14, "idle"), ["alert:1 agent"])
+        self.assertIn("Working", shown(62, "working")[0][0])
+        self.assertIn("Done", shown(64)[0][0])
+        self.assertEqual(self.at(70, "idle"), ["end_alert"])
+
+    def test_agent_activity(self):
+        def line(*blocks, **extra):
+            return json.dumps({"type": "assistant", "message": {"content": list(blocks)}, **extra})
+        text = {"type": "text", "text": "\n**Fixed** the caf\u00e9 \u2013 done\nmore"}
+        tool = {"type": "tool_use", "name": "Bash", "input": {"command": "secret", "description": "Run tests"}}
+        edit = {"type": "tool_use", "name": "Edit", "input": {"file_path": "C:\\a\\b.py"}}
+        self.assertEqual(doing([line(text)]), "Fixed the cafe - done")
+        self.assertEqual(doing([line(text), line(tool), line({"type": "thinking"}), '{"cut']), "Run tests")
+        self.assertEqual(doing([line(edit), line(text, isSidechain=True)]), "Editing b.py")
+        self.assertEqual(doing([line({"type": "tool_use", "name": "Bash", "input": {"command": "secret"}})]),
+                         "Using Bash")
+        self.assertEqual(doing([]), "")
+        self.assertEqual(len(clean("x" * 500, 72)), 72)
 
     def test_agent_hosts_and_command(self):
         for bad in ("-oProxyCommand=x", "a b", "a@-b", "", None, "a;b"):
             with self.assertRaises(p.ProtocolError):
                 check_host(bad)
-        done = mock.Mock(returncode=0, stdout='[{"status":"busy"},{"status":"idle"},{}]')
-        with mock.patch("shutil.which", return_value="claude"), \
-                mock.patch("subprocess.run", return_value=done) as run:
-            self.assertEqual(count_busy(), 1)
-            self.assertEqual(count_busy("me@mac"), 1)
+        sid = "04d372a5-2ae4-451b-8863-8b2129d28e31"
+        said = json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "Hi"}]}})
+        out = json.dumps([{"status": "busy", "name": "A", "sessionId": sid}, {"status": "idle"}, {}])
+        done = mock.Mock(returncode=0, stdout=f"{out}\n\n@@ {sid}\n{said}\n".encode())
+        with mock.patch("subprocess.run", return_value=done) as run:
+            self.assertEqual(busy_agents("me@mac"), [{"name": "A", "doing": "Hi"}])
             self.assertIn("me@mac", run.call_args[0][0])
-
     def test_lost_status_clears_the_sign(self):
         self.at(0, "working")
         gone = OSError("gone")

@@ -16,19 +16,22 @@ from prismsign import transport as t
 from prismsign.agents import AgentCounter, check_host
 
 # state: (label, page colour, sign text, sign mode, seconds shown; 0 = until the state changes)
+# Lasting states scroll, because held text can blink as it repeats.
+# Preset colours only: a real sign accepted {#RRGGBB} text but stayed blank.
 STATES = {
     "idle": ("Idle", "#6b7280", "", "", 0),
-    "thinking": ("Thinking", "#8b5cf6", "{#8000FF}Thinking", "hold", 0),
-    "working": ("Working", "#3b82f6", "{#0040FF}Working", "hold", 0),
-    "delegating": ("Delegating", "#14b8a6", "{#00C0A0}Delegating", "hold", 0),
-    "needs-you": ("Needs you", "#f59e0b", "{#FF8000}Needs you", "flash", 0),
-    "done": ("Done", "#22c55e", "{#00FF00}Done", "hold", 4),
-    "error": ("Error", "#ef4444", "{#FF0000}Error", "hold", 6),
+    "thinking": ("Thinking", "#eab308", "{yellow}Thinking", "rotate", 0),
+    "working": ("Working", "#22c55e", "{green}Working", "rotate", 0),
+    "delegating": ("Delegating", "#15803d", "{dimgreen}Delegating", "rotate", 0),
+    "needs-you": ("Needs you", "#f97316", "{orange}Needs you", "rotate", 0),
+    "done": ("Done", "#22c55e", "{green}Done", "hold", 4),
+    "error": ("Error", "#ef4444", "{red}Error", "hold", 6),
 }
 CONFIG = Path.home() / ".prismsign.json"
 TICK = 2.0
 TEST_HOLD = 5.0
 MAX_MISSES = 3
+PAGE_BASE, PAGE_PER_CHAR = 5.0, 0.15  # seconds each agent stays on the sign
 
 
 def check_url(url: str) -> str:
@@ -58,6 +61,7 @@ class Follower:
         self._until = None       # when a timed alert ends
         self._pause = 0.0        # leave a test on the sign until then
         self._misses = 0
+        self._page, self._turn, self._next = "", -1, 0.0  # the agent showing now
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._thread = None
@@ -99,7 +103,7 @@ class Follower:
             self.save(new_url, new_enabled, new_agents)
             self.url, self.enabled, self.counter.enabled = new_url, new_enabled, new_agents
             self.state, self.error, self._misses, self._pause = None, None, 0, 0.0
-            self._text, self._until = None, None
+            self._text, self._until, self._page = None, None, ""
             if not (new_enabled or new_agents):
                 self._put("")
             return self.status()
@@ -117,17 +121,23 @@ class Follower:
     def _put(self, text: str, mode: str = "hold"):
         self._text = None  # unknown until the sign has taken it
         if text:
-            self.sign.alert(text, mode)
+            self.sign.alert("{/flash}" + text, mode)  # never blink
         else:
             self.sign.end_alert()
         self._text = text
 
-    def _wanted(self) -> tuple[str, str]:
-        n = self.counter.total
+    def _wanted(self, now: float) -> tuple[str, str]:
         text, mode, seconds = STATES[self.state or "idle"][2:]
-        if text and not seconds:
-            return (f"{text} {n}" if n else text), mode
-        return (f"{{#00FF00}}{n} agent{'' if n == 1 else 's'}" if n else ""), "hold"
+        pages = self.counter.pages
+        if pages and self.state != "needs-you":
+            # Let a page scroll through before changing it, even if the agent has moved on.
+            if now >= self._next or not self._page:
+                self._turn = (self._turn + 1) % len(pages)
+                self._page = pages[self._turn]
+                self._next = now + PAGE_BASE + PAGE_PER_CHAR * len(self._page)
+            return self._page, "rotate"
+        self._page = ""
+        return ("", "hold") if seconds else (text, mode)
 
     def _update(self, state: str | None, now: float):
         if state != self.state:
@@ -143,7 +153,7 @@ class Follower:
             if now < self._until:
                 return
             self._until = None
-        text, mode = self._wanted()
+        text, mode = self._wanted(now)
         if text != self._text:
             self._put(text, mode)
 

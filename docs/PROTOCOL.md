@@ -60,7 +60,7 @@ more character.
 | Bytes | Meaning | Evidence |
 |---|---|---|
 | `1C` digit | Preset colour. `C` picks colours automatically | L |
-| `1C "Z" RRGGBB` | RGB colour in hex | L, P |
+| `1C "Z" RRGGBB` | RGB colour in hex. Alert text using it was stored but stayed blank on firmware 10364001 | L, P |
 | `1A` character | Font. `3` is the normal 7-high font | L |
 | `15` to `19` | Speed 1 to 5 | L (`17`), R |
 | `0D`, `0C` | New line, new page | L |

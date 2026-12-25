@@ -43,7 +43,7 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("--yes", action="store_true", required=True, help="confirm erasing")
     s = sub.add_parser("follow", help="show the state from a JSON status URL until stopped")
     s.add_argument("url")
-    s = sub.add_parser("agents", help="count working Claude Code agents, and choose which computers count")
+    s = sub.add_parser("agents", help="list working Claude Code agents, and choose which computers count")
     s.add_argument("--add", metavar="USER@HOST", help="also count this computer, over SSH")
     s.add_argument("--remove", metavar="USER@HOST")
     s = sub.add_parser("web", help="start the web interface")
@@ -74,7 +74,8 @@ def agents(add: str | None, remove: str | None) -> int:
     c.step()
     for s in c.sources:
         print(f"{s['name']:<32}{s['error'] or s['count']}")
-    print(f"{'Working now':<32}{c.total}")
+    for page in c.pages:
+        print(p.TAG.sub("", page.replace("{{", "(").replace("}}", ")")))
     return 0
 
 

@@ -40,7 +40,7 @@ SIMPLE = {
 }
 LABELS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
-_TAG = re.compile(r"\{\{|\}\}|\{([^{}]*)\}")
+TAG = re.compile(r"\{\{|\}\}|\{([^{}]*)\}")
 
 
 class ProtocolError(ValueError):
@@ -77,7 +77,7 @@ def _tag(name: str) -> bytes:
 def markup(text: str) -> bytes:
     """Convert ``{red}Hi {time}`` style markup into sign control codes."""
     out, pos = b"", 0
-    for m in _TAG.finditer(text):
+    for m in TAG.finditer(text):
         out += _literal(text[pos:m.start()])
         out += m.group()[:1].encode() if m.group(1) is None else _tag(m.group(1))
         pos = m.end()

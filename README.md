@@ -60,7 +60,7 @@ you remove it.
 |---|---|
 | `{red}` `{green}` `{amber}` `{orange}` `{yellow}` `{brown}` `{dimred}` `{dimgreen}` | Colour |
 | `{rainbow}` `{rainbow2}` `{mix}` `{autocolor}` | Multi-colour effects |
-| `{#FF8800}` | Any RGB colour |
+| `{#FF8800}` | RGB colour. **Text stayed blank on the sign we tested**, so prefer the named colours |
 | `{time}` `{date}` | Live clock and date |
 | `{flash}` … `{/flash}`, `{wide}` … `{/wide}` | Flashing, wide letters |
 | `{font:7bold}` | Fonts `5`, `5bold`, `7`, `7bold`, `7serif`, `7boldserif`, `7shadow`, `7wide`, `7widebold` |
@@ -87,19 +87,23 @@ changes the sign when the state does. Going from busy to idle shows "Done" for 4
 for 6. If the URL stops answering, the status is taken off the sign. Statuses are alerts, so stored messages
 are kept. The web app remembers the URL in `.prismsign.json` in your home folder.
 
-### Count Claude Code agents
+### Show Claude Code agents
 
-Tick **Count working Claude Code agents** in the Status panel to show how many are busy, such as "3 agents"
-or "Working 3". With none working, the count is hidden. It needs Claude Code installed. To include another
-macOS or Linux computer, set up SSH key login to it first, then:
+Tick **Show working Claude Code agents** in the Status panel. Each busy agent takes a turn scrolling across the
+sign with its name and latest step, such as `1: Website - Run the tests`, then `2: Game - Editing map.py`.
+With none working, nothing is shown. It needs Claude Code installed.
+
+This puts session names and lines of agents' replies on the sign and the web page, so think about who can see
+them. It uses an agent's own words or a step's short description, never raw commands or file contents.
+
+To include another macOS or Linux computer, set up SSH key login to it, run this, and restart the app:
 
 ```
 prismsign agents --add user@computer
 ```
 
-`prismsign agents` alone prints the current count for each computer. Cloud sessions aren't counted, because
-the `claude agents --json` command it uses only lists sessions on one computer.
-
+`prismsign agents` alone lists the agents working now. Cloud sessions aren't included, because the
+`claude agents --json` command it uses only lists sessions on one computer.
 ## Control it from other devices
 
 By default only your own computer can reach the web page. To allow your network:

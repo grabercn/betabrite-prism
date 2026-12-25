@@ -50,7 +50,7 @@ button:disabled{opacity:.5;cursor:default}
 <p>Shows what another program is doing. It changes only when that program's state does, and stored messages are kept.</p>
 <div class="row"><input id="fUrl" type="url" placeholder="http://…/status" aria-label="Status URL" style="flex:1 1 240px;min-width:0"><button class="go" id="fGo">Start following</button></div>
 <p id="fNow" role="status"></p>
-<div class="row"><label><input type="checkbox" id="aOn"> Count working Claude Code agents</label></div>
+<div class="row"><label><input type="checkbox" id="aOn"> Show working Claude Code agents</label></div>
 <p id="aNow"></p>
 <div class="row" id="fStates"></div>
 </section>
@@ -118,7 +118,7 @@ $("alertGo").onclick = () => run("alert", {text: $("alert").value});
 document.querySelectorAll("[data-do]").forEach(b => b.onclick = () => {
   if (!b.dataset.ask || confirm(b.dataset.ask)) run(b.dataset.do);
 });
-["red","green","amber","orange","yellow","rainbow","#FF00FF","time","date","flash","/flash","speed:3","font:7bold","nl"].forEach(t => {
+["red","green","amber","orange","yellow","rainbow","time","date","flash","/flash","speed:3","font:7bold","nl"].forEach(t => {
   const b = document.createElement("button"); b.textContent = "{" + t + "}";
   b.onclick = () => { focused.setRangeText("{" + t + "}", focused.selectionStart, focused.selectionEnd, "end"); focused.focus(); };
   $("tags").append(b);
@@ -164,7 +164,7 @@ function showFollow(f) {
   const now = f.states.find(s => s.state === f.state);
   $("fNow").textContent = f.error ? "Problem: " + f.error : !following ? "Off." : now ? "Now: " + now.label : "Checking…";
   const a = f.agents; $("aOn").checked = a.enabled;
-  $("aNow").textContent = a.enabled ? a.count + " working. " + a.sources.map(s => s.name + ": " + (s.error || s.count)).join(", ") : "";
+  $("aNow").textContent = a.enabled ? a.count + " working. " + a.sources.map(s => s.name + ": " + (s.error || s.agents.map(x => x.name + (x.doing ? " (" + x.doing + ")" : "")).join("; ") || "none")).join(". ") : "";
   if (!$("fStates").children.length) f.states.forEach(s => {
     const b = document.createElement("button"); b.textContent = "Test " + s.label; b.style.borderLeft = "6px solid " + s.color;
     b.onclick = () => setFollow("follow/test", {state: s.state}, "Sent. It clears after 5 seconds.");
@@ -175,7 +175,7 @@ async function setFollow(path, body, done) {
   try { const f = await api(path, body); if (path === "follow") urlEdited = false; showFollow(f); say(done); }
   catch (e) { say("Not done: " + e.message); }
 }
-$("aOn").onchange = () => setFollow("follow", {agents: $("aOn").checked}, $("aOn").checked ? "Counting agents." : "Stopped counting.");
+$("aOn").onchange = () => setFollow("follow", {agents: $("aOn").checked}, $("aOn").checked ? "Showing agents." : "Stopped showing agents.");
 $("fUrl").oninput = () => urlEdited = true;
 $("fGo").onclick = () => setFollow("follow", following ? {enabled: false} : {url: $("fUrl").value, enabled: true},
   following ? "Stopped following." : "Following.");
