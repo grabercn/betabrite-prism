@@ -6,7 +6,8 @@ Windows, macOS and Linux.
 
 > [!NOTE]
 > **Confirmed on a real BetaBrite Prism** (firmware 10364001) from Windows 11 with a Sabrent CB-DB9P
-> (PL2303GS) adapter at 9600 baud: alerts display, and the sign answers queries in both 8N1 and 7E2.
+> (PL2303GS) adapter at 9600 baud: alerts and the agent
+> display work, and the sign answers queries in both 8N1 and 7E2.
 > Stored messages, pictures and setting the clock haven't been checked on the sign yet.
 
 ## Install
