@@ -118,20 +118,21 @@ class Follower:
             self.state = None
             return self.status()
 
-    def _put(self, text: str, mode: str = "hold"):
+    def _put(self, text: str, mode: str = "hold", then: str = ""):
         self._text = None  # unknown until the sign has taken it
         if text:
-            self.sign.alert("{/flash}" + text, mode)  # never blink
+            self.sign.alert("{/flash}" + text, mode, then)  # never blink
         else:
             self.sign.end_alert()
         self._text = text
 
-    def _wanted(self, now: float) -> tuple[str, str]:
+    def _wanted(self, now: float) -> tuple[str, str, str]:
         text, mode, seconds = STATES[self.state or "idle"][2:]
         agents = self.counter.agents
         if agents and self.state != "needs-you":
+            count = f"{{green}}{len(agents)} agent{'' if len(agents) == 1 else 's'}"
             if self._page and now < self._next:
-                return self._page, "rotate"  # let it scroll through, even if the agent has moved on
+                return self._page, "rotate", "{speed:1}" + count  # let it scroll through, even if the agent has moved on
             keys = [(a["name"], a["doing"]) for a in agents]
             self._seen &= set(keys)
             for i in range(1, len(keys) + 1):
@@ -140,11 +141,11 @@ class Follower:
                     self._seen.add(keys[turn])
                     self._turn, self._page = turn, page(turn + 1, agents[turn])
                     self._next = now + PAGE_BASE + PAGE_PER_CHAR * len(self._page)
-                    return self._page, "rotate"
+                    return self._page, "rotate", "{speed:1}" + count
             self._page = ""
-            return f"{{green}}{len(keys)} working", "hold"  # nothing new; short enough to stand still
+            return count, "hold", ""  # nothing new
         self._page = ""
-        return ("", "hold") if seconds else (text, mode)
+        return ("", "hold", "") if seconds else (text, mode, "")
 
     def _update(self, state: str | None, now: float):
         if state != self.state:
@@ -160,9 +161,9 @@ class Follower:
             if now < self._until:
                 return
             self._until = None
-        text, mode = self._wanted(now)
+        text, mode, then = self._wanted(now)
         if text != self._text:
-            self._put(text, mode)
+            self._put(text, mode, then)
 
     def step(self, now: float | None = None):
         """One look at the status. Never raises for a missing sign or status page."""

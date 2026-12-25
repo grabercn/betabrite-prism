@@ -198,17 +198,17 @@ class Follow(unittest.TestCase):
         self.assertEqual(shown(2, "working"), [])
         self.assertEqual(shown(20, "working"), [("{amber}2: Game", "rotate")])
         self.assertIn("Needs you", shown(22, "needs-you")[0][0])
-        self.assertEqual(shown(24, "working"), [("{green}2 working", "hold")])  # both seen already
+        self.assertEqual(shown(24, "working"), [("{green}2 agents", "hold")])  # both seen already
         found["me@mac"] = None
         c.step()
         self.assertEqual(c.sources[1]["error"], "offline")
-        self.assertEqual(shown(26, "working"), [("{green}1 working", "hold")])
+        self.assertEqual(shown(26, "working"), [("{green}1 agent", "hold")])
         self.assertEqual(shown(60, "working"), [])
         found[None] = [{"name": "Sign", "doing": "Next step"}]
         c.step()
         self.assertEqual(shown(62, "working"), [("{amber}1: Sign {green}Next step", "rotate")])
         self.assertEqual(shown(64, "working"), [])
-        self.assertEqual(shown(90, "working"), [("{green}1 working", "hold")])
+        self.assertEqual(shown(90, "working"), [("{green}1 agent", "hold")])
         found[None] = []
         c.step()
         self.assertIn("Working", shown(92, "working")[0][0])
@@ -280,6 +280,10 @@ class Follow(unittest.TestCase):
 
 
 class Cli(unittest.TestCase):
+    def test_scroll_then_still(self):
+        sent = bytes.fromhex(Sign("dry-run").alert("A", "rotate", "B")["hex"])
+        self.assertIn(b"A0\x1b0aA\x1b0bB\x1b0bB\x03", sent)
+
     def test_commands(self):
         with mock.patch("builtins.print"):
             for args in (["show", "a", "b"], ["alert", "x"], ["end-alert"], ["clock", "--24h"],

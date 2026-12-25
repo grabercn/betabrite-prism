@@ -45,9 +45,10 @@ class Sign:
             *(p.write_text(label, data) for label, data in files),
             p.run_sequence("".join(label for label, _ in files)))
 
-    def alert(self, text: str, mode: str = "hold") -> dict:
-        """Show a temporary message without erasing the stored ones."""
-        return self._send(p.priority(p.message_data(text, mode)))
+    def alert(self, text: str, mode: str = "hold", then: str = "") -> dict:
+        """Show a temporary message without erasing the stored ones. `then` stands still after it."""
+        tail = p.message_data(then, "hold") * 2 if then else b""  # twice, to stay up longer
+        return self._send(p.priority(p.message_data(text, mode) + tail))
 
     def end_alert(self) -> dict:
         return self._send(p.priority())
